@@ -1,0 +1,111 @@
+---
+name: Build LilyGo T-Embed CC1101
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: 'Branch to build from'
+        required: true
+        default: 'main'
+        type: string
+
+env:
+  BOARD_ENV: lilygo-t-embed-cc1101
+
+jobs:
+  build:
+    name: Build lilygo-t-embed-cc1101
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.target_branch || github.ref }}
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install build deps (multilib)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-multilib libc6-dev-i386
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements*.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-${{ hashFiles('**/requirements*.txt') }}
+            ${{ runner.os }}-pip-
+
+      - name: Cache PlatformIO Framework
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: ${{ runner.os }}-platformio-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            ${{ runner.os }}-platformio-${{ hashFiles('platformio.ini') }}
+            ${{ runner.os }}-platformio-
+
+      - name: Cache PIO libraries
+        uses: actions/cache@v4
+        with:
+          path: .pio/libdeps
+          key: ${{ runner.os }}-pio-${{ env.BOARD_ENV }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            ${{ runner.os }}-pio-${{ env.BOARD_ENV }}-${{ hashFiles('platformio.ini') }}
+            ${{ runner.os }}-pio-${{ env.BOARD_ENV }}-
+
+      - name: Install dependencies
+        run: |
+          pip install requests esptool intelhex
+          pip install platformio
+
+      - name: Prepare PlatformIO version
+        id: prepare_version
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            version=${{ github.ref_name }}
+          else
+            version="${GITHUB_SHA::7}"
+          fi
+          echo "VERSION=$version" >> $GITHUB_OUTPUT
+
+          sed -i "s/-DBRUCE_VERSION=/-DBRUCE_VERSION='\"$version\"' ; /g" ./platformio.ini
+          sed -i "s/-DGIT_COMMIT_HASH='\"Homebrew\"'/\!echo '-DGIT_COMMIT_HASH=\\\\\\\\\"'\$\(git describe --always --dirty)'\\\\\\\\\"'/g" ./platformio.ini
+
+      - name: Run Compile
+        run: |
+          set -o pipefail
+          platformio run -e ${{ env.BOARD_ENV }} | tee build-${{ env.BOARD_ENV }}.log
+
+      - name: Build summary
+        if: always()
+        run: |
+          if [[ -f "build-${{ env.BOARD_ENV }}.log" ]]; then
+            echo "Last 75 lines of build-${{ env.BOARD_ENV }}.log:"
+            tail -n 75 "build-${{ env.BOARD_ENV }}.log"
+          else
+            echo "Build log not found; nothing to show."
+          fi
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bruce-${{ env.BOARD_ENV }}-${{ steps.prepare_version.outputs.VERSION }}
+          path: Bruce-*.*
+          retention-days: 5
+          if-no-files-found: error
