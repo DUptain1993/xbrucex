@@ -25,6 +25,8 @@ jobs:
   build:
     name: Build lilygo-t-embed-cc1101
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout repository
@@ -46,10 +48,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements*.txt') }}
+          key: ${{ runner.os }}-pip-py3.13-v1-${{ hashFiles('.github/workflows/build_lilygo-t-embed-cc1101.yml') }}
           restore-keys: |
-            ${{ runner.os }}-pip-${{ hashFiles('**/requirements*.txt') }}
-            ${{ runner.os }}-pip-
+            ${{ runner.os }}-pip-py3.13-v1-
 
       - name: Cache PlatformIO Framework
         uses: actions/cache@v4
@@ -64,9 +65,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .pio/libdeps
-          key: ${{ runner.os }}-pio-${{ env.BOARD_ENV }}-${{ hashFiles('platformio.ini') }}
+          key: ${{ runner.os }}-pio-${{ env.BOARD_ENV }}-${{ hashFiles('platformio.ini', 'boards/**/*.ini') }}
           restore-keys: |
-            ${{ runner.os }}-pio-${{ env.BOARD_ENV }}-${{ hashFiles('platformio.ini') }}
+            ${{ runner.os }}-pio-${{ env.BOARD_ENV }}-${{ hashFiles('platformio.ini', 'boards/**/*.ini') }}
             ${{ runner.os }}-pio-${{ env.BOARD_ENV }}-
 
       - name: Install dependencies
@@ -80,7 +81,7 @@ jobs:
           if [[ "${{ github.ref_type }}" == "tag" ]]; then
             version=${{ github.ref_name }}
           else
-            version="${GITHUB_SHA::7}"
+            version="$(git rev-parse --short=7 HEAD)"
           fi
           echo "VERSION=$version" >> $GITHUB_OUTPUT
 
